@@ -78,8 +78,8 @@ namespace JianProject.CysTerra.Features {
 			}
 
 			if (!string.IsNullOrEmpty(e.Intensity)) {
-				var intensityKey = JianIntensity.KeyForAgency(e.Agency);
-				feature[intensityKey] = JianIntensity.RawValue(intensityKey, e.Intensity);
+				var intensityKey = JianIntensity.KeyForValue(e.Agency, e.Intensity, out var intensityRaw);
+				feature[intensityKey] = intensityRaw;
 			}
 
 			return feature;

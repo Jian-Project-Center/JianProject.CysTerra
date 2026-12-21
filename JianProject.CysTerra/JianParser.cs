@@ -37,6 +37,21 @@ namespace JianProject.CysTerra {
 			}
 
 			if (type != null && type.EndsWith("list_response", StringComparison.Ordinal)) {
+				var agency = AgencyFromListResponse(type);
+				if (agency.Length == 0
+					|| !root.TryGetProperty("Data", out var arr)
+					|| arr.ValueKind != JsonValueKind.Array) {
+					yield break;
+				}
+				foreach (var item in arr.EnumerateArray()) {
+					if (item.ValueKind != JsonValueKind.Object) {
+						continue;
+					}
+					var evt = Map(agency, item);
+					if (evt != null && (accept == null || accept(evt.Agency))) {
+						yield return evt;
+					}
+				}
 				yield break;
 			}
 
@@ -271,6 +286,15 @@ namespace JianProject.CysTerra {
 			}
 			idx = key.IndexOf(':');
 			return idx >= 0 && idx + 1 < key.Length ? key.Substring(idx + 1) : key;
+		}
+
+		/// <summary>cenclist_response → cenc；cwalist_response → cwa。</summary>
+		static string AgencyFromListResponse(string type) {
+			const string suffix = "list_response";
+			if (!type.EndsWith(suffix, StringComparison.Ordinal)) {
+				return "";
+			}
+			return type.Substring(0, type.Length - suffix.Length);
 		}
 
 		static string BuildUnit(string agency, DateTime? origin, double? lat, double? lon, string? place, string? title) {

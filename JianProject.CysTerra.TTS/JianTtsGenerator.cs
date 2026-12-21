@@ -110,17 +110,18 @@ namespace JianProject.CysTerra.TTS {
 			if (string.IsNullOrEmpty(intensity)) {
 				return "eew_2";
 			}
-			var t = intensity.Trim();
-			if (t.Contains("7") || t.Contains("烈")) {
+			// 先规范 5強→5+，避免「强」字把 5強 误判成 6 档音效
+			var t = JianIntensity.NormalizeJma(intensity) ?? intensity.Trim();
+			if (t.StartsWith("7", StringComparison.Ordinal) || t.Contains("烈", StringComparison.Ordinal)) {
 				return "eew_5";
 			}
-			if (t.Contains("6") || t.Contains("强")) {
+			if (t.StartsWith("6", StringComparison.Ordinal)) {
 				return "eew_4";
 			}
-			if (t.Contains("5") || t.Contains("中")) {
+			if (t.StartsWith("5", StringComparison.Ordinal) || t.Contains("中", StringComparison.Ordinal)) {
 				return "eew_3";
 			}
-			if (t.Contains("4") || t.Contains("弱")) {
+			if (t.StartsWith("4", StringComparison.Ordinal)) {
 				return "eew_2";
 			}
 			return "eew_1";

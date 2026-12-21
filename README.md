@@ -2,17 +2,17 @@
 
 [CysTerra](https://docs.eew.cryville.world/) 通用版扩展：订阅 Jian Project API 聚合通道，将预警 / 速报 / 海啸等事件接入 CysTerra 的事件摘要、事件详情与语音播报。
 
-对齐共通端 **Alpha 0.0.15**、接口层 **Cryville.EEW 0.8.14**、Features / TTS **0.8.1**。扩展间引用使用 `IsExtension`；接口包使用 `ExcludeAssets=runtime`（与官方开发文档中 0.8.14 起的裁剪约定一致）。
+对齐共通端 **Alpha 0.0.15**、接口层 **Cryville.EEW 0.8.16**、Features / TTS **0.8.1**。扩展间引用使用 `IsExtension`；接口包使用 `ExcludeAssets=runtime`（与官方开发文档中 0.8.14 起的裁剪约定一致）。实现 `IHistorySourceWorker`，供 CysTerra 从扩展拉取历史事件。
 
 ## 安装
 
-扩展仅适用于 CysTerra **通用版**（Android 版不支持扩展）。以下三个包均需安装，版本 **0.1.5.0**：
+扩展仅适用于 CysTerra **通用版**（Android 版不支持扩展）。以下三个包均需安装，版本 **0.1.6.1**：
 
 | 组件 | 导入包 |
 | --- | --- |
-| 事件源 + 事件摘要 | `JianProject.CysTerra-0.1.5.0.zip` |
-| 事件详情 | `JianProject.CysTerra.Features-0.1.5.0.zip` |
-| 语音消息 | `JianProject.CysTerra.TTS-0.1.5.0.zip` |
+| 事件源 + 事件摘要 | `JianProject.CysTerra-0.1.6.1.zip` |
+| 事件详情 | `JianProject.CysTerra.Features-0.1.6.1.zip` |
+| 语音消息 | `JianProject.CysTerra.TTS-0.1.6.1.zip` |
 
 压缩包**统一**放在上级目录 `cysterra-Windows拓展/dist/`（与 Pancakes 等并列），勿再写入本仓 `JianProject/dist/`。本地打包：`python tools/pack_extensions.py`。
 
@@ -31,10 +31,18 @@
 
 ## 行为说明
 
-- 连接后不发送列表指令。
+- 连接后发送 `alllist`，收集 `cenclist` / `cwalist` / `jmalist` / `hkolist` 响应（及 `/all` 快照）经 `HistoryReceived` 一次上报，供 CysTerra 拉取历史；列表帧不进入实时 TTS。
 - 「自动切换」：`WebSocketWorker` 无内置切服；在 `OnError` 识别 `SourceWorkerNetworkException`，约 60 秒内累计 3 次则切换主/备主机，由下次 `GetUri` 生效。
 
 开发说明见 [CysTerra 扩展文档](https://docs.eew.cryville.world/) 与 [打包 / 版本](https://docs.eew.cryville.world/docs/packaging.html#versioning)。
+
+## 更新说明
+
+### 0.1.6.1
+
+- 对齐接口层 **Cryville.EEW 0.8.16**，实现 `IHistorySourceWorker`：连接后发送 `alllist`，将 cenc/cwa/jma/hko 列表与 `/all` 快照经 `HistoryReceived` 一次上报，供 CysTerra 拉取历史；列表帧不进实时 TTS
+- 修复 JMA 震度原文（如 `5強`/`５弱`）写入 `Intensity:JMA` 导致 `FormatException` 崩溃：规范为 `5+`/`5-` 等；无法识别时退回通用 Intensity
+- TTS 预警音效按规范化震度选档，避免「強」字把 5 强误判为更高档
 
 ## 许可证
 

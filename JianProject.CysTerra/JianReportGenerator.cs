@@ -106,13 +106,13 @@ namespace JianProject.CysTerra {
 			}
 
 			if (!string.IsNullOrEmpty(e.Intensity)) {
-				var intensityKey = JianIntensity.KeyForAgency(e.Agency);
+				var intensityKey = JianIntensity.KeyForValue(e.Agency, e.Intensity, out var intensityRaw);
 				result.Properties.Add(new(
 					intensityKey,
 					res.GetStringRequired("PropertyIntensity"),
 					e.Intensity,
 					context.SeverityScheme,
-					JianIntensity.RawValue(intensityKey, e.Intensity)) { AccuracyOrder = accuracy });
+					intensityRaw) { AccuracyOrder = accuracy });
 			}
 
 			if (e.Magnitude is double magnitude) {

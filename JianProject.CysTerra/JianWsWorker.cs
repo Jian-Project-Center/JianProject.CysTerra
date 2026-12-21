@@ -7,20 +7,29 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.WebSockets;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Cryville.EEW;
 
 namespace JianProject.CysTerra {
-	public sealed class JianWsWorker : WebSocketWorker, ISourceWorker, IPropertiesHolder {
+	public sealed class JianWsWorker : WebSocketWorker, ISourceWorker, IHistorySourceWorker, IPropertiesHolder {
+		static readonly string[] ListResponseTypes = {
+			"cenclist_response", "cwalist_response", "jmalist_response", "hkolist_response",
+		};
+
 		readonly string _credential;
 		readonly Action<string>? _saveRefresh;
 		readonly JianEndpointMode _mode;
 		readonly Dictionary<string, string> _seen = new();
+		readonly object _historyGate = new();
+		readonly Dictionary<string, IHistoricalEventHolder> _historyByUnit = new(StringComparer.Ordinal);
+		readonly HashSet<string> _pendingListTypes = new(StringComparer.Ordinal);
 		ISet<JianSource> _filter = JianSources.DefaultAll();
 		// Fan Studio /all 首包为 initial 快照；本站 /all 首包为 type=all。连接后第一帧业务数据整帧丢弃（只记指纹，不进卡片/TTS）。
 		bool _dropFirstBusiness = true;
+		bool _historyEmitted;
 
 		public JianWsWorker(Uri uri, string credential, JianEndpointMode mode, Action<string>? saveRefresh) : base(uri) {
 			_credential = credential;
@@ -55,11 +64,22 @@ namespace JianProject.CysTerra {
 		public event Handler<object?>? Received;
 		public event Handler<Heartbeat>? Heartbeat;
 		public event Handler<Exception>? ErrorEmitted;
+		public event AsyncHandler<IEnumerable<IHistoricalEventHolder>>? HistoryReceived;
 
-		protected override Task OnConnected(CancellationToken cancellationToken) {
+		protected override async Task OnConnected(CancellationToken cancellationToken) {
 			_dropFirstBusiness = true;
+			lock (_historyGate) {
+				_historyEmitted = false;
+				_historyByUnit.Clear();
+				_pendingListTypes.Clear();
+				foreach (var t in ListResponseTypes) {
+					_pendingListTypes.Add(t);
+				}
+			}
 			JianEndpoint.NoteSuccess(_mode);
-			return Task.CompletedTask;
+			_ = WatchHistoryDeadlineAsync(cancellationToken);
+			var payload = Encoding.UTF8.GetBytes("alllist");
+			await SendAsync(payload, WebSocketMessageType.Text, cancellationToken).ConfigureAwait(true);
 		}
 
 		protected override async Task Handle(Stream stream, WebSocketMessageType messageType, CancellationToken cancellationToken) {
@@ -72,6 +92,12 @@ namespace JianProject.CysTerra {
 				var type = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("type", out var typeEl) && typeEl.ValueKind == JsonValueKind.String
 					? typeEl.GetString()
 					: null;
+
+				if (type != null && type.EndsWith("list_response", StringComparison.Ordinal)) {
+					await HandleListResponseAsync(root, type, cancellationToken).ConfigureAwait(true);
+					return;
+				}
+
 				var events = JianParser.Parse(root, Accept).ToList();
 				if (events.Count == 0) {
 					return;
@@ -85,6 +111,7 @@ namespace JianProject.CysTerra {
 					_dropFirstBusiness = false;
 					foreach (var evt in events) {
 						_seen[evt.UnitId] = evt.Fingerprint;
+						AddHistoryHolder(evt);
 						if (!ShouldCatchUp(evt)) {
 							continue;
 						}
@@ -103,6 +130,61 @@ namespace JianProject.CysTerra {
 			}
 			catch (JsonException ex) {
 				ErrorEmitted?.Invoke(this, ex);
+			}
+		}
+
+		async Task HandleListResponseAsync(JsonElement root, string type, CancellationToken cancellationToken) {
+			var events = JianParser.Parse(root, Accept).ToList();
+			foreach (var evt in events) {
+				_seen[evt.UnitId] = evt.Fingerprint;
+				AddHistoryHolder(evt);
+			}
+			bool ready;
+			lock (_historyGate) {
+				_pendingListTypes.Remove(type);
+				ready = _pendingListTypes.Count == 0;
+			}
+			if (ready) {
+				await EmitHistoryOnceAsync(cancellationToken).ConfigureAwait(true);
+			}
+		}
+
+		void AddHistoryHolder(JianEvent evt) {
+			lock (_historyGate) {
+				if (_historyEmitted) {
+					return;
+				}
+				evt.IsCatchUp = true;
+				DateTimeOffset? time = evt.OriginUtc is DateTime o
+					? new DateTimeOffset(DateTime.SpecifyKind(o, DateTimeKind.Utc))
+					: null;
+				_historyByUnit[evt.UnitId] = new HistoricalEventHolder(evt, time);
+			}
+		}
+
+		async Task WatchHistoryDeadlineAsync(CancellationToken cancellationToken) {
+			try {
+				await Task.Delay(TimeSpan.FromSeconds(12), cancellationToken).ConfigureAwait(true);
+				await EmitHistoryOnceAsync(cancellationToken).ConfigureAwait(true);
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+				// 连接结束
+			}
+		}
+
+		async Task EmitHistoryOnceAsync(CancellationToken cancellationToken) {
+			List<IHistoricalEventHolder> holders;
+			lock (_historyGate) {
+				if (_historyEmitted) {
+					return;
+				}
+				_historyEmitted = true;
+				_pendingListTypes.Clear();
+				holders = new List<IHistoricalEventHolder>(_historyByUnit.Values);
+				_historyByUnit.Clear();
+			}
+			if (HistoryReceived is { } handler) {
+				await handler.InvokeAndWaitAllAsync(this, holders, cancellationToken).ConfigureAwait(true);
 			}
 		}
 
