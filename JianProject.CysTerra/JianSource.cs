@@ -53,6 +53,34 @@ namespace JianProject.CysTerra {
 			return set;
 		}
 
+		/// <summary>
+		/// 规范化筛选项：丢掉未定义枚举值；旧版 BinaryFormatter 序列化常漏掉中途插入的源
+		///（实测缺 Cenc=8 / Ningxia=10 等），在「已勾选绝大多数」时自动补齐 DefaultAll 缺口。
+		/// </summary>
+		public static HashSet<JianSource> NormalizeFilter(ISet<JianSource>? value) {
+			var all = DefaultAll();
+			if (value == null || value.Count == 0) {
+				return all;
+			}
+			var set = new HashSet<JianSource>();
+			foreach (var item in value) {
+				if (item == JianSource.None || !Enum.IsDefined(typeof(JianSource), item)) {
+					continue;
+				}
+				set.Add(item);
+			}
+			if (set.Count == 0) {
+				return all;
+			}
+			// 勾选数接近全集时视为「要全部」，补回升级漏掉的枚举空洞（如 Cenc）
+			if (set.Count + 5 >= all.Count) {
+				foreach (var s in all) {
+					set.Add(s);
+				}
+			}
+			return set;
+		}
+
 		/// <summary>是否在本扩展处理列表内（枚举已映射的源）。</summary>
 		public static bool IsHandled(string agency) => Flag(agency) != JianSource.None;
 

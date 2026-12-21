@@ -107,10 +107,12 @@ namespace JianProject.CysTerra {
 
 			if (!string.IsNullOrEmpty(e.Intensity)) {
 				var intensityKey = JianIntensity.KeyForValue(e.Agency, e.Intensity, out var intensityRaw);
+				// Value 也用规范化后的文案：TaggedProperties.FormatEnum 可能读展示串，原文 5強 仍会崩
+				var intensityText = intensityRaw as string ?? e.Intensity;
 				result.Properties.Add(new(
 					intensityKey,
 					res.GetStringRequired("PropertyIntensity"),
-					e.Intensity,
+					intensityText,
 					context.SeverityScheme,
 					intensityRaw) { AccuracyOrder = accuracy });
 			}
